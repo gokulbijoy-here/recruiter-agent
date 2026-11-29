@@ -5,10 +5,12 @@ transforms unstructured resume text and structured skills into 384-dimensional d
 and enforces L2-normalization for exact pgvector cosine distance operations (<=>).
 """
 
+import os
 import math
 import re
 import hashlib
 import logging
+import threading
 from typing import List, Optional, Union, Dict, Any
 import numpy as np
 
@@ -20,12 +22,14 @@ logger = logging.getLogger("recruiter_agent.embeddings")
 class EmbeddingEngine:
     """
     Singleton Embedding Service for candidate profiling and semantic search.
-    Guarantees single model loading and 384-dimensional normalized vector generation.
+    Uses thread-safe lazy loading so the transformer model is initialized only once
+    when embeddings are actually requested, keeping server startup memory minimal.
     """
 
     _instance = None
     _model = None
     _model_loaded = False
+    _load_lock = threading.Lock()
 
     def __new__(cls, *args, **kwargs):
         if cls._instance is None:
@@ -35,30 +39,45 @@ class EmbeddingEngine:
     def __init__(self, model_name: Optional[str] = None, dim: int = 384):
         self.model_name = model_name or settings.EMBEDDING_MODEL_NAME
         self.dim = dim
-        self._load_model()
 
     def _load_model(self):
-        """Loads sentence-transformers model once."""
+        """Thread-safe lazy loader that initializes sentence-transformers at most once."""
         if EmbeddingEngine._model_loaded:
             return
 
-        try:
-            from sentence_transformers import SentenceTransformer
-            logger.info(f"Loading SentenceTransformer model '{self.model_name}' on device '{settings.EMBEDDING_DEVICE}'...")
-            EmbeddingEngine._model = SentenceTransformer(
-                self.model_name,
-                device=settings.EMBEDDING_DEVICE
-            )
-            EmbeddingEngine._model_loaded = True
-            logger.info(f"Successfully loaded SentenceTransformer '{self.model_name}' (384-d).")
-        except ImportError:
-            logger.warning("sentence-transformers not installed. Using calibrated mathematical vectorizer.")
-            EmbeddingEngine._model = None
-            EmbeddingEngine._model_loaded = True
-        except Exception as e:
-            logger.warning(f"Could not load SentenceTransformer ({e}). Using calibrated vectorizer.")
-            EmbeddingEngine._model = None
-            EmbeddingEngine._model_loaded = True
+        with EmbeddingEngine._load_lock:
+            if EmbeddingEngine._model_loaded:
+                return
+
+            if os.getenv("DISABLE_LOCAL_EMBEDDINGS", "false").lower() in ("1", "true", "yes"):
+                logger.info("Local SentenceTransformer disabled via DISABLE_LOCAL_EMBEDDINGS. Using calibrated vectorizer.")
+                EmbeddingEngine._model = None
+                EmbeddingEngine._model_loaded = True
+                return
+
+            try:
+                try:
+                    import torch
+                    torch.set_num_threads(1)
+                except ImportError:
+                    pass
+
+                from sentence_transformers import SentenceTransformer
+                logger.info(f"Lazy-loading SentenceTransformer model '{self.model_name}' on device '{settings.EMBEDDING_DEVICE}'...")
+                EmbeddingEngine._model = SentenceTransformer(
+                    self.model_name,
+                    device=settings.EMBEDDING_DEVICE
+                )
+                EmbeddingEngine._model_loaded = True
+                logger.info(f"Successfully loaded SentenceTransformer '{self.model_name}' (384-d).")
+            except ImportError:
+                logger.warning("sentence-transformers not installed. Using calibrated mathematical vectorizer.")
+                EmbeddingEngine._model = None
+                EmbeddingEngine._model_loaded = True
+            except Exception as e:
+                logger.warning(f"Could not load SentenceTransformer ({e}). Using calibrated vectorizer.")
+                EmbeddingEngine._model = None
+                EmbeddingEngine._model_loaded = True
 
     @staticmethod
     def construct_candidate_text(
@@ -106,6 +125,8 @@ class EmbeddingEngine:
         if not text or not text.strip():
             text = "General Technology Professional"
 
+        self._load_model()
+
         if EmbeddingEngine._model is not None:
             try:
                 raw_vector = EmbeddingEngine._model.encode(
@@ -142,6 +163,8 @@ class EmbeddingEngine:
         """Batch embedding of multiple text strings."""
         if not texts:
             return []
+
+        self._load_model()
 
         if EmbeddingEngine._model is not None:
             try:

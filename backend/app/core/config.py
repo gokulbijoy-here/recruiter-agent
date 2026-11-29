@@ -24,7 +24,29 @@ class Settings(BaseSettings):
     POSTGRES_DB: str = "recruiter_agent"
 
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/recruiter_agent"
-    DATABASE_URL_SYNC: str = "postgresql://postgres:postgres@localhost:5432/recruiter_agent"
+    DATABASE_URL_SYNC: str = "postgresql+psycopg2://postgres:postgres@localhost:5432/recruiter_agent"
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def assemble_database_url(cls, v: Optional[str]) -> str:
+        if not v:
+            return "postgresql+asyncpg://postgres:postgres@localhost:5432/recruiter_agent"
+        if v.startswith("postgres://"):
+            return v.replace("postgres://", "postgresql+asyncpg://", 1)
+        if v.startswith("postgresql://") and not v.startswith("postgresql+"):
+            return v.replace("postgresql://", "postgresql+asyncpg://", 1)
+        return v
+
+    @field_validator("DATABASE_URL_SYNC", mode="before")
+    @classmethod
+    def assemble_database_url_sync(cls, v: Optional[str]) -> str:
+        if not v:
+            return "postgresql+psycopg2://postgres:postgres@localhost:5432/recruiter_agent"
+        if v.startswith("postgres://"):
+            return v.replace("postgres://", "postgresql+psycopg2://", 1)
+        if v.startswith("postgresql://") and not v.startswith("postgresql+"):
+            return v.replace("postgresql://", "postgresql+psycopg2://", 1)
+        return v
 
     # Google Gemini API Settings (google-genai SDK)
     GEMINI_API_KEY: Optional[str] = None

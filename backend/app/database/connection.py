@@ -4,6 +4,7 @@ Provides SQLAlchemy 2.0 async engine (asyncpg), synchronous engine,
 session factories, and database initialization lifecycle handlers.
 """
 
+import os
 import logging
 from typing import AsyncGenerator, Dict, Any, Tuple
 from sqlalchemy.ext.asyncio import (
@@ -106,9 +107,23 @@ async def init_db():
     all declarative table schemas.
     """
     redacted_url = redact_database_url(settings.DATABASE_URL)
-    logger.info(f"Initializing database connection to: {redacted_url}")
+    db_env_configured = bool(os.getenv("DATABASE_URL"))
+    try:
+        parsed_u = make_url(settings.DATABASE_URL)
+        diag_info = (
+            f"env_configured={db_env_configured}, driver={parsed_u.drivername}, "
+            f"host={parsed_u.host}, port={parsed_u.port}, db={parsed_u.database}"
+        )
+    except Exception:
+        diag_info = f"env_configured={db_env_configured}"
 
-    if settings.ENVIRONMENT.lower() == "production" and ("localhost" in redacted_url or "127.0.0.1" in redacted_url):
+    logger.info(f"Initializing database connection ({diag_info}) -> {redacted_url}")
+
+    if not db_env_configured and settings.ENVIRONMENT.lower() == "production":
+        logger.error(
+            "DATABASE_URL environment variable is NOT set! Falling back to default localhost URL will fail in production."
+        )
+    elif settings.ENVIRONMENT.lower() == "production" and ("localhost" in redacted_url or "127.0.0.1" in redacted_url):
         logger.error(
             "Production environment is configured with a localhost DATABASE_URL! "
             "Set DATABASE_URL and DATABASE_URL_SYNC in your cloud environment variables."

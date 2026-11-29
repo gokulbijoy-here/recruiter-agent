@@ -19,6 +19,7 @@ from app.core.config import settings
 logger = logging.getLogger("recruiter_agent.database")
 
 is_sqlite = "sqlite" in settings.DATABASE_URL.lower()
+is_sqlite_sync = "sqlite" in settings.DATABASE_URL_SYNC.lower()
 
 # Async Engine (asyncpg for PostgreSQL / aiosqlite for SQLite)
 async_engine = create_async_engine(
@@ -40,7 +41,7 @@ AsyncSessionLocal = async_sessionmaker(
 sync_engine = create_engine(
     settings.DATABASE_URL_SYNC,
     future=True,
-    **({"connect_args": {"check_same_thread": False}} if is_sqlite else {"pool_pre_ping": True})
+    **({"connect_args": {"check_same_thread": False}} if is_sqlite_sync else {"pool_pre_ping": True})
 )
 
 SyncSessionLocal = sessionmaker(

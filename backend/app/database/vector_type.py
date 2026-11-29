@@ -25,6 +25,7 @@ class VectorType(types.TypeDecorator):
     """
     impl = types.JSON
     cache_ok = True
+    comparator_factory = Vector.comparator_factory if HAS_PGVECTOR else types.TypeDecorator.Comparator
 
     def __init__(self, dim=384, *args, **kwargs):
         super().__init__(*args, **kwargs)

@@ -1,7 +1,8 @@
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
@@ -37,10 +38,20 @@ app = FastAPI(
         "Production-Grade Recruiter Agent API featuring autonomous tool-calling LLM orchestration, "
         "pgvector semantic search, and deterministic explainable candidate ranking."
     ),
+    debug=settings.DEBUG,
     lifespan=lifespan,
     docs_url="/docs",
     redoc_url="/redoc"
 )
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """Sanitize unhandled exceptions in production so internal details are never leaked."""
+    logger.error(f"Unhandled exception on {request.method} {request.url.path}: {type(exc).__name__}: {exc}")
+    if settings.DEBUG:
+        return JSONResponse(status_code=500, content={"detail": f"{type(exc).__name__}: {str(exc)}"})
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 # Apply sensitive credential redaction filter to root loggers
 logging.getLogger().addFilter(SensitiveDataLogFilter())

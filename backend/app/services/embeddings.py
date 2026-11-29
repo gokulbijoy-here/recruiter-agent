@@ -49,8 +49,11 @@ class EmbeddingEngine:
             if EmbeddingEngine._model_loaded:
                 return
 
-            if os.getenv("DISABLE_LOCAL_EMBEDDINGS", "false").lower() in ("1", "true", "yes"):
-                logger.info("Local SentenceTransformer disabled via DISABLE_LOCAL_EMBEDDINGS. Using calibrated vectorizer.")
+            if settings.DISABLE_LOCAL_EMBEDDINGS or os.getenv("DISABLE_LOCAL_EMBEDDINGS", "false").lower() in ("1", "true", "yes"):
+                logger.warning(
+                    "Local SentenceTransformer disabled via DISABLE_LOCAL_EMBEDDINGS. "
+                    "Semantic MiniLM embedding search is unavailable in this mode."
+                )
                 EmbeddingEngine._model = None
                 EmbeddingEngine._model_loaded = True
                 return

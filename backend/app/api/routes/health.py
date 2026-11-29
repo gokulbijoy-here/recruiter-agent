@@ -56,9 +56,11 @@ async def health_check(db: AsyncSession = Depends(get_db)):
         "project": settings.PROJECT_NAME,
         "version": settings.VERSION,
         "environment": settings.ENVIRONMENT,
+        "debug": settings.DEBUG,
         "database_backend": db_type,
         "database_connected": db_connected,
         "vector_search_ready": pgvector_ready,
+        "local_embeddings_enabled": not settings.DISABLE_LOCAL_EMBEDDINGS,
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
 

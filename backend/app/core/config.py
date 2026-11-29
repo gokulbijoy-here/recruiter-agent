@@ -4,9 +4,10 @@ Manages environment variables, database connection strings, Gemini API settings,
 embedding parameters, and CORS policies via Pydantic v2 Settings.
 """
 
+import os
 import json
 from typing import List, Union, Optional
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -61,6 +62,7 @@ class Settings(BaseSettings):
     # Dense Vector Embedding Settings (Sentence Transformers)
     EMBEDDING_MODEL_NAME: str = "sentence-transformers/all-MiniLM-L6-v2"
     EMBEDDING_DEVICE: str = "cpu"
+    DISABLE_LOCAL_EMBEDDINGS: bool = False
     VECTOR_DIMENSION: int = 384
 
     # Agent Orchestration Constraints
@@ -93,8 +95,36 @@ class Settings(BaseSettings):
                 return [origin.strip() for origin in v.split(",") if origin.strip()]
         return v
 
+    @property
+    def is_production(self) -> bool:
+        return self.ENVIRONMENT.strip().lower() == "production"
+
+    @model_validator(mode="after")
+    def validate_production_settings(self) -> "Settings":
+        if self.is_production:
+            # Ensure debug mode is disabled in production unless explicitly overridden
+            if "DEBUG" not in os.environ and self.DEBUG:
+                self.DEBUG = False
+
+            # Prevent silent localhost fallback in production
+            db_lower = (self.DATABASE_URL or "").lower()
+            if not db_lower or "localhost" in db_lower or "127.0.0.1" in db_lower:
+                raise ValueError(
+                    "Production configuration error: DATABASE_URL must be configured "
+                    "and cannot fall back to localhost or 127.0.0.1."
+                )
+
+            # Derive DATABASE_URL_SYNC from DATABASE_URL if sync URL was not explicitly set
+            sync_lower = (self.DATABASE_URL_SYNC or "").lower()
+            if not sync_lower or "localhost" in sync_lower or "127.0.0.1" in sync_lower:
+                self.DATABASE_URL_SYNC = (
+                    self.DATABASE_URL.replace("postgresql+asyncpg://", "postgresql+psycopg2://", 1)
+                    .replace("sqlite+aiosqlite://", "sqlite://", 1)
+                )
+        return self
+
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=".env" if os.getenv("ENVIRONMENT", "development").strip().lower() != "production" else None,
         env_file_encoding="utf-8",
         extra="ignore"
     )
